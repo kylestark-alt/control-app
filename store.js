@@ -94,14 +94,14 @@ export class Store {
       let texto = await readOr(this.p('proyectos', id, `${seccion}.md`), '');
       const version = hash(texto);
       if (seccion === 'changelog') texto = texto.split('\n').filter(l => l.startsWith('- ')).slice(-30).join('\n');
-      return { ...base, seccion, version, texto };
+      return { ...base, seccion, version, texto: ocultarEnlaces(texto, vis) };
     }
 
     const contexto = await readOr(this.p('proyectos', id, 'contexto.md'), '');
     if (tema) {
       const b = findBlock(contexto, tema);
       if (!b) throw new Error(`No existe el tema "${tema}". Temas: ${outline(contexto).map(t => t.ruta).join(' | ') || 'ninguno'}`);
-      const texto = contexto.slice(b.start, b.end).trim();
+      const texto = ocultarEnlaces(contexto.slice(b.start, b.end).trim(), vis);
       const avisos = texto.length > LIMITE_TEMA * 2 ? [`El tema mide ${texto.length} caracteres: divídelo en subtemas o compáctalo.`] : [];
       const mencionado_en = (await this.enlacesA(id, b.ruta, vis)).map(x => `${x.desde}${x.tema ? ' › ' + x.tema : ''}`);
       return { ...base, tema: b.ruta, version: hash(b.body), texto, enlaces: parseLinks(b.body).map(l => l.proyecto + (l.ruta ? ' › ' + l.ruta : '')), mencionado_en, avisos };
@@ -112,7 +112,7 @@ export class Store {
       const m = temasMeta[norm(t.ruta)] || {};
       return `${'  '.repeat(t.nivel - 2)}- ${t.ruta} (${t.chars} c${m.actualizado ? ` · ${m.actualizado.slice(0, 10)} ${m.autor}` : ''})`;
     });
-    const intro = contexto.split(/\n##\s/)[0].replace(/^#\s.*\n/, '').trim().slice(0, 600);
+    const intro = ocultarEnlaces(contexto, vis).split(/\n##\s/)[0].replace(/^#\s.*\n/, '').trim().slice(0, 600);
     const recientes = (await this.eventos({ proyecto: id, max: 5, vis })).map(fmtEvento);
     const avisos = contexto.length > LIMITE_CONTEXTO ? [`El contexto completo mide ${contexto.length} caracteres: compacta los temas más largos.`] : [];
     const mencionado_en = [...new Set((await this.enlacesA(id, null, vis)).map(x => `${x.desde}${x.tema ? ' › ' + x.tema : ''} → ${x.hacia || id}`))];
@@ -663,6 +663,9 @@ export class Store {
     });
   }
 }
+
+// Quita los [[enlaces]] a proyectos que este usuario no puede ver.
+const ocultarEnlaces = (t, vis) => vis.admin ? t : String(t).replace(/\[\[([a-z0-9][a-z0-9-]{1,40})(?:[^\]]*)\]\]/g, (m, p) => vis(p) ? m : '');
 
 // --- Enlaces, etiquetas y pendientes ---------------------------------------------------
 

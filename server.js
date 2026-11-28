@@ -286,8 +286,8 @@ app.get('/', async (req, res, next) => {
     for (const [id, m] of Object.entries(idx.proyectos)) {
       if (!vis(id)) continue;
       const ctx = await fs.readFile(path.join(CFG.dataDir, 'proyectos', id, 'contexto.md'), 'utf8').catch(() => '');
-      const secciones = { contexto: marked.parse(enlacesWeb(conAnclas(ctx), idx)) };
-      for (const s of ['pendientes', 'decisiones', 'changelog']) secciones[s] = marked.parse(enlacesWeb((await store.proyecto(id, { seccion: s, vis })).texto, idx));
+      const secciones = { contexto: marked.parse(enlacesWeb(conAnclas(ctx), idx, vis)) };
+      for (const s of ['pendientes', 'decisiones', 'changelog']) secciones[s] = marked.parse(enlacesWeb((await store.proyecto(id, { seccion: s, vis })).texto, idx, vis));
       const mencionado = await store.enlacesA(id, null, vis); const sinEnlazar = await store.sinEnlazar(id, 8, vis);
       proyectos[id] = { ...m, temas: undefined, relacionados: (m.relacionados || []).filter(vis), deriva_de: m.deriva_de && vis(m.deriva_de) ? m.deriva_de : undefined, acceso: req.usuario.admin ? m.acceso || [] : undefined, indice: outline(ctx), secciones, mencionado, sinEnlazar };
     }
@@ -304,8 +304,9 @@ app.get('/', async (req, res, next) => {
 });
 
 // [[proyecto#Tema]] → enlace navegable dentro de la biblioteca.
-function enlacesWeb(md, idx) {
+function enlacesWeb(md, idx, vis = () => true) {
   return md.replace(/\[\[([a-z0-9][a-z0-9-]{1,40})(?:\s*(?:#|›)\s*([^\]|]+?))?(?:\|([^\]]*))?\]\]/g, (all, p, ruta, alias) => {
+    if (!vis(p)) return alias ? alias.replace(/[<>&"]/g, '') : '';
     const ex = idx.proyectos[p];
     const label = (alias || ((ex ? ex.nombre : p) + (ruta ? ' › ' + ruta.trim() : ''))).replace(/[<>&"]/g, '');
     return `<a class="c-wl${ex ? '' : ' roto'}" data-p="${p}"${ruta ? ` data-t="${ruta.trim().replace(/"/g, '')}"` : ''}>${label}</a>`;
