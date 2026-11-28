@@ -56,6 +56,7 @@ function buildMcp(ident = {}) {
   }, async a => {
     const r = await store.inicio({ lector: a.lector || ident.email });
     let out = `${r.principal}\n## Proyectos\n${r.proyectos}`;
+    if (r.automatizaciones) out += `\n\n## Automatizaciones\n${r.automatizaciones}`;
     if (r.novedades) out += `\n\n## Novedades${r.novedades.desde ? ` desde ${r.novedades.desde.slice(0, 16)}` : ''}\n${r.novedades.texto}`;
     if (r.avisos.length) out += `\n\nAVISOS: ${r.avisos.join(' ')}`;
     return out;
@@ -119,6 +120,22 @@ function buildMcp(ident = {}) {
     return { mencionado_en: await store.enlacesA(a.id, a.tema), sin_enlazar: a.tema ? [] : await store.sinEnlazar(a.id) };
   });
 
+
+  tool('ctx_automatizacion', 'Automatizaciones con su idea, flujo y metas. accion: listar | ver (esperado vs logrado, faltante, salud, ejecuciones) | definir (crea o actualiza: nombre, proyecto, estado activa|pausada|en_construccion|rota, idea, disparador, pasos, esperado [{metrica, meta, periodo dia|semana|mes|total, modo suma|ultimo, mejor mayor|menor, unidad}], faltante, sistemas, cada_horas) | ejecucion (estado ok|error|parcial, metricas {nombre: número}, nota). Pendientes con #auto-<id> cuentan como faltante.', {
+    accion: z.enum(['listar', 'ver', 'definir', 'ejecucion']), id: z.string().optional(),
+    nombre: z.string().optional(), proyecto: z.string().optional(), estado: z.string().optional(), idea: z.string().optional(), disparador: z.string().optional(),
+    pasos: z.array(z.string()).optional(), sistemas: z.array(z.string()).optional(), faltante: z.array(z.string()).optional(), responsable: z.string().optional(), cada_horas: z.number().optional(),
+    esperado: z.array(z.object({ metrica: z.string(), meta: z.number().nullable().optional(), periodo: z.enum(['dia', 'semana', 'mes', 'total']).optional(), modo: z.enum(['suma', 'ultimo']).optional(), mejor: z.enum(['mayor', 'menor']).optional(), unidad: z.string().optional() })).optional(),
+    metricas: z.record(z.string(), z.number()).optional(), nota: z.string().optional(), autor: autorZ,
+  }, async a => {
+    if (a.accion === 'listar') return (await store.listaAutos()).map(x => `${x.id} [${x.estado}/${x.salud}] ${x.nombre} · metas ${x.metas.filter(m => m.cumple).length}/${x.metas.filter(m => m.meta != null).length} · falta ${x.faltante.length}`).join('\n') || 'Sin automatizaciones.';
+    if (!a.id) throw new Error('id es obligatorio');
+    if (a.accion === 'ver') { const x = await store.estadoAuto(a.id); return { ...x, recientes: x.recientes.slice(0, 5) }; }
+    if (a.accion === 'ejecucion') return store.ejecucionAuto(conAutor(a));
+    const { accion, metricas, nota, ...campos } = a;
+    return store.definirAuto(conAutor(campos));
+  });
+
   tool('ctx_principal', 'Lee o reemplaza el contexto principal (CONTEXTO.md). Para reemplazar pasa la version obtenida con modo=leer.', {
     modo: z.enum(['leer', 'reemplazar']), contenido: z.string().optional(), version: z.string().optional(),
     nota: z.string().max(160).optional(), autor: autorZ.optional(),
@@ -167,6 +184,10 @@ api.get('/grafo', h(() => store.grafo()));
 api.post('/proyectos/:id/pendientes', h(r => store.pendiente({ ...r.body, id: r.params.id, autor: autor(r) })));
 api.get('/pendientes', h(r => store.listaPendientes({ proyecto: r.query.proyecto, responsable: r.query.responsable, estado: r.query.estado, vencidos: r.query.vencidos === '1', etiqueta: r.query.etiqueta })));
 api.get('/etiquetas', h(() => store.etiquetas()));
+api.get('/automatizaciones', h(() => store.listaAutos()));
+api.get('/automatizaciones/:id', h(r => store.estadoAuto(r.params.id)));
+api.put('/automatizaciones/:id', h(r => store.definirAuto({ ...r.body, id: r.params.id, autor: autor(r) })));
+api.post('/automatizaciones/:id/ejecuciones', h(r => store.ejecucionAuto({ ...r.body, id: r.params.id, autor: autor(r) })));
 api.get('/bitacora', h(r => store.bitacora({ dias: Number(r.query.dias) || 7, dia: r.query.dia })));
 api.get('/buscar', h(r => store.buscar(r.query.q, { proyecto: r.query.proyecto })));
 api.get('/historial', h(r => store.historial({ proyecto: r.query.proyecto, limite: Number(r.query.limite) || 30 })));
@@ -221,7 +242,7 @@ app.get('/', async (req, res, next) => {
     res.type('html').send(renderBiblioteca({
       principal: marked.parse((await store.inicio()).principal), proyectos,
       eventos: (await store.eventos({ max: 600 })).reverse(), grafo: await store.grafo(), buscable: await store.buscable(),
-      pendientes: await store.listaPendientes({ estado: 'todos' }), etiquetas: await store.etiquetas(),
+      pendientes: await store.listaPendientes({ estado: 'todos' }), etiquetas: await store.etiquetas(), autos: await store.listaAutos(),
       usuario: req.usuario, conexion: { url: CFG.publicUrl, mcpOauth: `${CFG.publicUrl}/mcp`, mcp: `${CFG.publicUrl}/mcp/${CFG.mcpToken}`, lectura: `${CFG.publicUrl}/t/${CFG.readToken}`, api: `${CFG.publicUrl}/api`, apiToken: CFG.apiToken },
     }, nonce));
   } catch (e) { next(e); }

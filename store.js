@@ -41,9 +41,11 @@ export class Store {
     if (!(await exists(this.p('CONTEXTO.md')))) await fs.writeFile(this.p('CONTEXTO.md'), CONTEXTO_INICIAL);
     if (!(await exists(this.p('changelog.md')))) await fs.writeFile(this.p('changelog.md'), '# Changelog global\n\n');
     if (!(await exists(this.p('eventos.jsonl')))) await fs.writeFile(this.p('eventos.jsonl'), '');
+    if (!(await exists(this.p('automatizaciones.json')))) await writeJson(this.p('automatizaciones.json'), {});
+    if (!(await exists(this.p('ejecuciones.jsonl')))) await fs.writeFile(this.p('ejecuciones.jsonl'), '');
     // Migración v1 → v2: el contexto principal trae el protocolo nuevo si no fue editado a mano.
     const principal = await fs.readFile(this.p('CONTEXTO.md'), 'utf8');
-    if ((principal.includes('## Regla de eficiencia (obligatoria para toda IA)') || principal.includes('## Protocolo v2')) && !principal.includes('Protocolo v3')) {
+    if ((principal.includes('## Regla de eficiencia (obligatoria para toda IA)') || principal.includes('## Protocolo v2') || principal.includes('## Protocolo v3')) && !principal.includes('Protocolo v4')) {
       await fs.writeFile(this.p('CONTEXTO.md'), CONTEXTO_INICIAL);
     }
     await this.commit('sistema', 'Inicializa o migra estructura');
@@ -61,7 +63,9 @@ export class Store {
       .map(([id, p]) => `- ${id} [${p.estado}] ${p.resumen}${p.deriva_de ? ` ⟵ de ${p.deriva_de}` : ''}${p.relacionados?.length ? ` ↔ ${p.relacionados.join(', ')}` : ''}`);
     const avisos = principal.length > LIMITE_PRINCIPAL ? [`CONTEXTO.md mide ${principal.length} caracteres (límite ${LIMITE_PRINCIPAL}). Compáctalo.`] : [];
     const novedades = lector ? await this.novedades({ lector, max: 12 }) : null;
-    return { principal, proyectos: lineas.join('\n') || '(sin proyectos)', novedades, avisos };
+    const autos = await this.listaAutos().catch(() => []);
+    const automatizaciones = autos.map(a => `- ${a.id} [${a.estado}/${a.salud}] ${a.nombre}${a.faltante.length ? ` · falta ${a.faltante.length}` : ''}`).join('\n');
+    return { principal, proyectos: lineas.join('\n') || '(sin proyectos)', automatizaciones, novedades, avisos };
   }
 
   // Sin tema: ficha + índice de temas + relacionados + últimos cambios. Con tema: solo ese bloque.
@@ -202,6 +206,10 @@ export class Store {
     for (const lista of Object.values(porTitulo)) {
       const distintos = lista.filter((v, i, a) => a.findIndex(x => x.split('#')[0] === v.split('#')[0]) === i);
       for (let i = 1; i < distintos.length; i++) links.push({ source: distintos[0], target: distintos[i], tipo: 'compartido' });
+    }
+    for (const [aid, a] of Object.entries(await this.autos())) {
+      nodes.push({ id: `auto:${aid}`, tipo: 'automatizacion', nombre: a.nombre, estado: a.estado, t: a.creado });
+      if (a.proyecto && ids.has(a.proyecto)) links.push({ source: a.proyecto, target: `auto:${aid}`, tipo: 'automatiza' });
     }
     // Las etiquetas nacen con el primer nodo que las usa.
     const tiempo = Object.fromEntries(nodes.map(n => [n.id, n.t]));
@@ -359,6 +367,103 @@ export class Store {
   async buscable() {
     const { idx, temas } = await this.analisis();
     return temas.filter(t => !t.seccion).map(t => ({ p: t.proyecto, r: t.ruta, n: t.ruta ? t.titulo : idx.proyectos[t.proyecto]?.nombre, x: oneLine(t.texto.replace(/[#*`>\[\]]/g, ' ')).slice(0, 240) }));
+  }
+
+
+  // --- Automatizaciones: idea, flujo, esperado vs logrado, faltante y salud ----------------------------
+
+  async autos() { return JSON.parse(await readOr(this.p('automatizaciones.json'), '{}')); }
+
+  definirAuto({ id, autor, ...campos }) {
+    return this.serial(async () => {
+      checkId(id);
+      const all = await this.autos();
+      const nuevo = !all[id];
+      if (nuevo && !campos.nombre) throw new Error('Para crear una automatización indica al menos nombre');
+      const idx = await this.index();
+      if (campos.proyecto && !idx.proyectos[campos.proyecto]) throw new Error(`proyecto inexistente: ${campos.proyecto}`);
+      const a = all[id] || { creado: now() };
+      for (const k of ['nombre', 'proyecto', 'estado', 'idea', 'disparador', 'pasos', 'esperado', 'faltante', 'sistemas', 'responsable', 'cada_horas', 'enlace'])
+        if (campos[k] !== undefined) a[k] = campos[k];
+      a.estado ||= 'en_construccion';
+      a.actualizado = now();
+      all[id] = a;
+      await writeJson(this.p('automatizaciones.json'), all);
+      await this.anotar({ id: a.proyecto || null, autor, nota: `${nuevo ? 'Nueva automatización' : 'Actualiza automatización'}: ${a.nombre}` });
+      await this.commit(autor, `[auto:${id}] ${nuevo ? 'define' : 'actualiza'}`);
+      return { ok: true, id, automatizacion: a };
+    });
+  }
+
+  // Una ejecución: estado ok|error|parcial y métricas numéricas. Se guarda sin commit propio
+  // (las automatizaciones pueden correr cada minuto); sync() la respalda. Solo los cambios de estado van a la bitácora.
+  async ejecucionAuto({ id, estado = 'ok', metricas = {}, nota, autor }) {
+    const all = await this.autos();
+    const a = all[id];
+    if (!a) throw new Error(`No existe la automatización "${id}"`);
+    if (!['ok', 'error', 'parcial'].includes(estado)) throw new Error('estado: ok | error | parcial');
+    const limpias = Object.fromEntries(Object.entries(metricas).filter(([, v]) => typeof v === 'number' && isFinite(v)).map(([k, v]) => [safeName(k).toLowerCase(), v]));
+    const run = { ts: new Date().toISOString(), auto: id, estado, metricas: limpias, nota: nota ? oneLine(nota).slice(0, 300) : undefined, autor: safeName(autor) };
+    const previo = (await this.ejecuciones(id, 1))[0];
+    await fs.appendFile(this.p('ejecuciones.jsonl'), JSON.stringify(run) + '\n');
+    this._analisis = null;
+    if (!previo || previo.estado !== estado || nota) {
+      await this.serial(async () => {
+        await this.anotar({ id: a.proyecto || null, autor, nota: `Automatización ${a.nombre}: ${estado}${nota ? ' · ' + oneLine(nota) : ''}` });
+        await this.commit(autor, `[auto:${id}] ejecución ${estado}`);
+      });
+    }
+    return { ok: true, run };
+  }
+
+  async ejecuciones(id, max = 200) {
+    const raw = await readOr(this.p('ejecuciones.jsonl'), '');
+    const out = [];
+    const lineas = raw.split('\n');
+    for (let i = lineas.length - 1; i >= 0 && out.length < max; i--) {
+      if (!lineas[i]) continue;
+      try { const r = JSON.parse(lineas[i]); if (!id || r.auto === id) out.push(r); } catch { /* línea dañada */ }
+    }
+    return out; // más reciente primero
+  }
+
+  // Esperado vs logrado por métrica, faltante (lista + metas incumplidas + pendientes #auto-<id>) y salud.
+  async estadoAuto(id) {
+    const all = await this.autos();
+    const a = all[id];
+    if (!a) throw new Error(`No existe la automatización "${id}"`);
+    const runs = await this.ejecuciones(id, 5000);
+    const ahora = Date.now();
+    const desde = { dia: 864e5, semana: 7 * 864e5, mes: 30 * 864e5 };
+    const metas = (a.esperado || []).map(m => {
+      const clave = safeName(m.metrica).toLowerCase();
+      const conDato = runs.filter(r => r.metricas?.[clave] !== undefined);
+      let logrado = null;
+      if ((m.modo || 'suma') === 'ultimo') logrado = conDato[0]?.metricas[clave] ?? null;
+      else { const lim = desde[m.periodo] ? ahora - desde[m.periodo] : 0; logrado = conDato.filter(r => +new Date(r.ts) >= lim).reduce((s, r) => s + r.metricas[clave], 0); if (!conDato.length) logrado = null; }
+      const menor = m.mejor === 'menor';
+      const cumple = m.meta == null || logrado == null ? null : menor ? logrado <= m.meta : logrado >= m.meta;
+      const avance = m.meta == null || logrado == null ? null : menor ? (logrado <= m.meta ? 1 : Math.max(0, m.meta / logrado)) : Math.min(1, m.meta ? logrado / m.meta : 1);
+      return { ...m, clave, logrado, cumple, avance };
+    });
+    const pend = (await this.listaPendientes({ etiqueta: `auto-${id}` })).map(p => `${p.texto}${p.responsable ? ' @' + p.responsable : ''}${p.vence ? ' vence ' + p.vence : ''}`);
+    const faltante = [...(a.faltante || []), ...metas.filter(m => m.cumple === false).map(m => `Meta sin cumplir: ${m.metrica} ${m.logrado}${m.unidad || ''} vs ${m.mejor === 'menor' ? '≤' : '≥'} ${m.meta}${m.unidad || ''}${m.periodo && m.modo !== 'ultimo' ? ' por ' + m.periodo : ''}`), ...pend];
+    const ultima = runs[0] || null;
+    let salud = 'sin_datos';
+    if (a.estado === 'pausada') salud = 'pausada';
+    else if (ultima) {
+      salud = ultima.estado === 'error' ? 'error' : ultima.estado === 'parcial' ? 'atencion' : 'ok';
+      if (a.cada_horas && ahora - new Date(ultima.ts) > a.cada_horas * 2 * 36e5) salud = 'atrasada';
+    }
+    const ok7 = runs.filter(r => ahora - new Date(r.ts) < 7 * 864e5);
+    return { id, ...a, metas, faltante, salud, ultima, ejecuciones_7d: ok7.length, errores_7d: ok7.filter(r => r.estado === 'error').length, recientes: runs.slice(0, 12) };
+  }
+
+  async listaAutos() {
+    const all = await this.autos();
+    const out = [];
+    for (const id of Object.keys(all)) out.push(await this.estadoAuto(id));
+    return out;
   }
 
   // --- Escritura ---------------------------------------------------------------
@@ -531,6 +636,7 @@ export class Store {
   async sync() {
     if (!this.push) return;
     return this.serial(async () => {
+      await this.commit('sistema', 'Respaldo de ejecuciones de automatizaciones').catch(() => {});
       try { await this.git('pull', '--rebase', '-q', 'origin', 'main'); } catch (e) { this.log.error('pull:', (e.stderr || e.message).slice(0, 200)); }
       await this.git('push', '-q', 'origin', 'HEAD:main');
     });
@@ -649,13 +755,13 @@ const exists = f => fs.access(f).then(() => true, () => false);
 const readOr = (f, d) => fs.readFile(f, 'utf8').catch(() => d);
 const writeJson = (f, o) => fs.writeFile(f, JSON.stringify(o, null, 2) + '\n');
 
-export const PROTOCOLO = `Protocolo v3 (toda IA conectada):
+export const PROTOCOLO = `Protocolo v4 (toda IA conectada):
 1. Inicio: ctx_inicio con tu lector (ej. "claude-omar") una vez. Trae el contexto principal, los proyectos en una línea y las novedades desde tu última visita. No releas lo que no cambió.
 2. Lectura mínima: ctx_proyecto(id) da el índice de temas; abre solo el tema o subtema necesario con ctx_proyecto(id, tema). Los relacionados vienen en una línea; ábrelos solo si la tarea lo exige.
 3. Captura: si la conversación produce algo relevante (decisión, dato, avance, problema) sobre un proyecto, escríbelo con ctx_escribir en el tema/subtema que corresponda. Si no existe el tema, créalo. Una idea por subtema, en resumen.
 4. Proyecto nuevo: si surge algo sustancial que no encaja en ningún proyecto, propón al usuario crear uno (id, nombre, resumen, relaciones, deriva_de si nace de otro) y créalo con ctx_crear_proyecto al confirmar.
 5. Conecta: enlaza con [[proyecto]] o [[proyecto#Tema/Subtema]] y etiqueta con #palabra. Si ctx_proyecto muestra sin_enlazar, convierte esas menciones en enlaces.
-6. Pendientes con ctx_pendiente (@responsable, vence:AAAA-MM-DD, #etiqueta); decisiones con ctx_actualizar. Para preguntas transversales (pendientes vencidos, etiquetas, bitácora, historial de un tema) usa ctx_consultar en vez de leer proyectos. Eventos breves: ctx_registrar.
+6. Pendientes con ctx_pendiente (@responsable, vence:AAAA-MM-DD, #etiqueta); decisiones con ctx_actualizar. Para preguntas transversales (pendientes vencidos, etiquetas, bitácora, historial de un tema) usa ctx_consultar en vez de leer proyectos. Eventos breves: ctx_registrar. Automatizaciones (idea, flujo, metas esperadas, faltante y ejecuciones): ctx_automatizacion.
 7. Eficiencia: resúmenes, no transcripciones. Lo vigente en el tema; lo histórico en decisiones. Si recibes avisos de tamaño, compacta antes de terminar.
 8. Conflictos: si una escritura dice CONFLICTO, vuelve a leer, fusiona y reintenta. Nunca sobrescribas a ciegas.
 9. Cierre: antes de terminar una sesión con cambios, registra un resumen de una línea con ctx_registrar. Si la sesión se alargó, sugiere abrir una nueva.`;

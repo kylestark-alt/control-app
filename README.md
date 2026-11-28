@@ -16,3 +16,5 @@ En el droplet: `control llaves`, `control actualizar`, `control rotar <TOKEN>`, 
 - Etiquetas `#palabra` transversales (nodos verdes en el grafo).
 - Pendientes con propiedades: `- [ ] texto @responsable vence:AAAA-MM-DD #etiqueta`; consulta global con `ctx_consultar`.
 - Bitácora diaria, historial por tema (git), buscador rápido ⌘K, grafo local por proyecto y línea de tiempo animada.
+
+
