@@ -16,7 +16,7 @@ const rnd = (n = 32) => crypto.randomBytes(n).toString('base64url');
 const sha = s => crypto.createHash('sha256').update(s).digest('base64url');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-export function createAuth({ publicUrl, authUrl, allowed, admins, estadoDir, legacyMcpToken, webPassword }) {
+export function createAuth({ publicUrl, authUrl, allowed, admins, estadoDir, legacyMcpToken, webPassword, marca = { principal: 'pure', producto: 'control' } }) {
   const file = path.join(estadoDir, 'oauth.json');
   let db = { clients: {}, access: {}, refresh: {}, sessions: {} };
   const pending = new Map();   // state → solicitud en curso (MCP o web)
@@ -33,8 +33,25 @@ export function createAuth({ publicUrl, authUrl, allowed, admins, estadoDir, leg
   };
   setInterval(() => { prune(); save(); }, 10 * 60 * 1000).unref();
 
-  const page = (res, status, title, body) => res.status(status).type('html').set('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'").send(
-    `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title><style>body{font-family:system-ui,sans-serif;max-width:30rem;margin:4rem auto;padding:0 1rem;color:#111412;background:#f4f2ec}a.b,button{display:inline-block;font:inherit;padding:.65rem 1.2rem;margin:.3rem .5rem 0 0;border-radius:.5rem;border:1px solid #4e66ff;background:#fff;color:#4e66ff;cursor:pointer;text-decoration:none}.p{background:#4e66ff;color:#fff}code{background:#e9ecff;padding:.1rem .35rem;border-radius:.25rem}small,.m{color:#6e746f}</style></head><body><h1>${esc(title)}</h1>${body}</body></html>`);
+  const FWU = 'https://framework.interfaz.digital/assets';
+  const page = (res, status, title, body) => res.status(status).type('html')
+    .set('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline' https://framework.interfaz.digital; font-src https://framework.interfaz.digital data:; img-src data:; form-action 'self'; frame-ancestors 'none'")
+    .send(`<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>${esc(title)} · ${esc(marca.producto)}</title>
+<link rel="stylesheet" href="${FWU}/ix-saas-shell.css"><link rel="stylesheet" href="${FWU}/ix-theme.css"><link rel="stylesheet" href="${FWU}/ix-motion.css">
+<style>
+body{min-height:100svh;display:grid;place-items:center;padding:24px;background:radial-gradient(1200px 600px at 10% -10%,color-mix(in srgb,#4e66ff 14%,transparent),transparent 60%),radial-gradient(900px 500px at 110% 110%,color-mix(in srgb,#e0782f 12%,transparent),transparent 60%),var(--ix-bg,#f4f2ec)}
+.c-login{width:min(440px,100%);padding:34px 32px 28px;border:1px solid var(--ix-line,#e3e0d6);border-radius:28px;background:var(--ix-surface,#fff);box-shadow:0 30px 80px -40px rgba(17,20,18,.35)}
+.c-login .ix-wordmark{display:inline-flex;align-items:baseline;gap:10px;margin-bottom:26px;text-decoration:none;color:inherit}
+.c-login h1{margin:0 0 8px;font-size:28px;letter-spacing:-.02em;line-height:1.1}.c-login p{margin:0 0 20px;color:var(--ix-muted,#6e746f);font-size:15px;line-height:1.5}
+.c-g{display:flex;align-items:center;justify-content:center;gap:12px;width:100%;height:52px;border-radius:999px;border:1px solid var(--ix-line,#e3e0d6);background:var(--ix-surface,#fff);color:var(--ix-ink,#111412);font:inherit;font-weight:700;font-size:15.5px;text-decoration:none;cursor:pointer;transition:transform .12s,box-shadow .12s}
+.c-g:hover{transform:translateY(-1px);box-shadow:0 10px 24px -14px rgba(17,20,18,.45)}.c-g svg{width:20px;height:20px}
+.c-p{background:#111412;color:#fff;border-color:#111412}.c-row{display:flex;gap:10px}.c-row>*{flex:1}
+.c-foot{margin-top:22px;padding-top:16px;border-top:1px solid var(--ix-line,#e3e0d6);display:flex;justify-content:space-between;gap:10px;font-size:12.5px;color:var(--ix-muted,#6e746f)}.c-foot a{color:inherit}
+.c-pill{display:inline-block;font-size:12px;font-weight:700;padding:3px 10px;border-radius:99px;background:color-mix(in srgb,#4e66ff 12%,transparent);color:#4e66ff;margin-bottom:14px}
+code{background:color-mix(in srgb,#4e66ff 10%,transparent);padding:.1rem .4rem;border-radius:.3rem}
+</style></head><body class="ix-shell"><main class="c-login ix-enter"><a class="ix-wordmark" href="/"><span class="ix-wordmark-main">${esc(marca.principal)}<b>.</b></span><span class="ix-wordmark-product">${esc(marca.producto)}</span></a>
+<h1>${esc(title)}</h1>${body}<div class="c-foot"><span>Memoria de proyectos para IA</span><span>Acceso con auth.interfaz.digital</span></div></main></body></html>`);
+  const G_ICON = '<svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="m6.3 14.7 6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>';
 
   // Paso 1 común: mandar a auth.interfaz.digital con PKCE propio.
   function toAuth(res, client, redirectPath, extra) {
@@ -118,7 +135,7 @@ export function createAuth({ publicUrl, authUrl, allowed, admins, estadoDir, leg
     consents.set(token, { mcp: r.rec.mcp, email: r.email, exp: Date.now() + PENDING_TTL });
     const c = db.clients[r.rec.mcp.client_id];
     let host = ''; try { host = new URL(r.rec.mcp.redirect_uri).host; } catch { /* validado antes */ }
-    page(res, 200, 'Autorizar acceso a Control', `<p><b>${esc(c?.client_name || 'Una aplicación')}</b> <small>(nombre declarado por la aplicación)</small> quiere leer y escribir en la memoria de proyectos como <b>${esc(r.email)}</b>.</p><p class="m">Volverá a <code>${esc(host)}</code></p><form method="post" action="/oauth/consent"><input type="hidden" name="token" value="${esc(token)}"><button class="p" name="d" value="si">Autorizar</button><button name="d" value="no">Cancelar</button></form>`);
+    page(res, 200, 'Autorizar acceso a Control', `<p><b>${esc(c?.client_name || 'Una aplicación')}</b> <small>(nombre declarado por la aplicación)</small> quiere leer y escribir en la memoria de proyectos como <b>${esc(r.email)}</b>.</p><p style="font-size:13px">Volverá a <code>${esc(host)}</code></p><form method="post" action="/oauth/consent" class="c-row"><input type="hidden" name="token" value="${esc(token)}"><button class="c-g" name="d" value="no">Cancelar</button><button class="c-g c-p" name="d" value="si">Autorizar</button></form>`);
   });
 
   router.post('/oauth/consent', (req, res) => {
@@ -187,11 +204,11 @@ export function createAuth({ publicUrl, authUrl, allowed, admins, estadoDir, leg
   // ---- Biblioteca web
   router.get('/login', (req, res) => {
     if (req.query.ir === 'google') return toAuth(res, 'pl-control-web', '/auth/callback', { web: true });
-    page(res, 200, 'Control', '<p><b>pure.</b> control · memoria de proyectos.</p><a class="b p" href="/login?ir=google">Entrar con Google</a><p><small><a href="/respaldo">Acceso de respaldo con contraseña</a></small></p>');
+    page(res, 200, 'Entra a tu memoria de proyectos', '<span class="c-pill">Solo cuentas autorizadas</span><p>Tus proyectos, temas, pendientes y automatizaciones en un solo lugar, compartidos con Claude, ChatGPT y cualquier IA que conectes.</p><a class="c-g" href="/login?ir=google">' + G_ICON + 'Continuar con Google</a><p style="margin:14px 0 0;font-size:13px;text-align:center"><a href="/respaldo" style="color:inherit">Acceso de respaldo con contraseña</a></p>');
   });
   router.get('/auth/callback', async (req, res) => {
     const r = await fromAuth(req, '/auth/callback');
-    if (r.error) return page(res, 403, 'Acceso denegado', `<p>${esc(r.error)}</p><a class="b" href="/login">Volver</a>`);
+    if (r.error) return page(res, 403, 'Acceso denegado', `<p>${esc(r.error)}</p><a class="c-g" href="/login">Volver a intentar</a>`);
     nuevaSesion(res, r.email, 'google');
     res.redirect(302, '/');
   });

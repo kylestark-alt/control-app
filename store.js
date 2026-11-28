@@ -15,6 +15,8 @@ const LIMITE_CONTEXTO = 12000;   // contexto completo de un proyecto
 const LIMITE_PRINCIPAL = 3000;
 const ID_RE = /^[a-z0-9][a-z0-9-]{1,40}$/;
 
+const TODO = Object.assign(() => true, { admin: true });
+
 export class Store {
   constructor({ dir, estadoDir, push = true, logger = console }) {
     this.dir = dir;
@@ -45,7 +47,7 @@ export class Store {
     if (!(await exists(this.p('ejecuciones.jsonl')))) await fs.writeFile(this.p('ejecuciones.jsonl'), '');
     // Migración v1 → v2: el contexto principal trae el protocolo nuevo si no fue editado a mano.
     const principal = await fs.readFile(this.p('CONTEXTO.md'), 'utf8');
-    if ((principal.includes('## Regla de eficiencia (obligatoria para toda IA)') || principal.includes('## Protocolo v2') || principal.includes('## Protocolo v3')) && !principal.includes('Protocolo v4')) {
+    if ((principal.includes('## Regla de eficiencia (obligatoria para toda IA)') || principal.includes('## Protocolo v2') || principal.includes('## Protocolo v3') || principal.includes('## Protocolo v4')) && !principal.includes('Protocolo v5')) {
       await fs.writeFile(this.p('CONTEXTO.md'), CONTEXTO_INICIAL);
     }
     await this.commit('sistema', 'Inicializa o migra estructura');
@@ -53,28 +55,39 @@ export class Store {
 
   async index() { return JSON.parse(await fs.readFile(this.p('index.json'), 'utf8')); }
 
+  // Visibilidad: el admin ve todo; los demás, solo proyectos cuyo "acceso" incluye su correo.
+  async visor(usuario = {}) {
+    if (usuario.admin) { const f = () => true; f.admin = true; f.email = usuario.email || null; return f; }
+    const idx = await this.index();
+    const email = String(usuario.email || '').toLowerCase();
+    const f = id => !!id && !!email && (idx.proyectos[id]?.acceso || []).map(x => x.toLowerCase()).includes(email);
+    f.admin = false; f.email = email;
+    return f;
+  }
+
   // --- Lectura ---------------------------------------------------------------
 
-  async inicio({ lector } = {}) {
+  async inicio({ lector, vis = TODO } = {}) {
     const principal = await fs.readFile(this.p('CONTEXTO.md'), 'utf8');
     const idx = await this.index();
-    const lineas = Object.entries(idx.proyectos)
+    const lineas = Object.entries(idx.proyectos).filter(([id]) => vis(id))
       .sort((a, b) => (b[1].actualizado || '').localeCompare(a[1].actualizado || ''))
-      .map(([id, p]) => `- ${id} [${p.estado}] ${p.resumen}${p.deriva_de ? ` ⟵ de ${p.deriva_de}` : ''}${p.relacionados?.length ? ` ↔ ${p.relacionados.join(', ')}` : ''}`);
+      .map(([id, p]) => `- ${id} [${p.estado}] ${p.resumen}${p.deriva_de && vis(p.deriva_de) ? ` ⟵ de ${p.deriva_de}` : ''}${p.relacionados?.filter(vis).length ? ` ↔ ${p.relacionados.filter(vis).join(', ')}` : ''}`);
     const avisos = principal.length > LIMITE_PRINCIPAL ? [`CONTEXTO.md mide ${principal.length} caracteres (límite ${LIMITE_PRINCIPAL}). Compáctalo.`] : [];
-    const novedades = lector ? await this.novedades({ lector, max: 12 }) : null;
-    const autos = await this.listaAutos().catch(() => []);
+    const novedades = lector ? await this.novedades({ lector, max: 12, vis }) : null;
+    const autos = await this.listaAutos(vis).catch(() => []);
     const automatizaciones = autos.map(a => `- ${a.id} [${a.estado}/${a.salud}] ${a.nombre}${a.faltante.length ? ` · falta ${a.faltante.length}` : ''}`).join('\n');
     return { principal, proyectos: lineas.join('\n') || '(sin proyectos)', automatizaciones, novedades, avisos };
   }
 
   // Sin tema: ficha + índice de temas + relacionados + últimos cambios. Con tema: solo ese bloque.
-  async proyecto(id, { tema, seccion } = {}) {
+  async proyecto(id, { tema, seccion, vis = TODO } = {}) {
     const idx = await this.index();
     const meta = getMeta(idx, id);
-    const relacionados = (meta.relacionados || []).map(r => `${r}: ${idx.proyectos[r]?.resumen || '(no existe)'}`);
-    const hijos = Object.entries(idx.proyectos).filter(([, m]) => m.deriva_de === id).map(([k]) => k);
-    const base = { id, nombre: meta.nombre, estado: meta.estado, resumen: meta.resumen, deriva_de: meta.deriva_de || null, derivados: hijos, relacionados };
+    if (!vis(id)) throw new Error(`No existe el proyecto "${id}"`);
+    const relacionados = (meta.relacionados || []).filter(vis).map(r => `${r}: ${idx.proyectos[r]?.resumen || '(no existe)'}`);
+    const hijos = Object.entries(idx.proyectos).filter(([k, m]) => m.deriva_de === id && vis(k)).map(([k]) => k);
+    const base = { id, nombre: meta.nombre, estado: meta.estado, resumen: meta.resumen, deriva_de: meta.deriva_de && vis(meta.deriva_de) ? meta.deriva_de : null, acceso: vis.admin ? (meta.acceso || []) : undefined, derivados: hijos, relacionados };
 
     if (seccion && seccion !== 'contexto') {
       if (!SECCIONES.includes(seccion)) throw new Error(`Sección inválida. Usa: ${SECCIONES.join(', ')}`);
@@ -90,7 +103,7 @@ export class Store {
       if (!b) throw new Error(`No existe el tema "${tema}". Temas: ${outline(contexto).map(t => t.ruta).join(' | ') || 'ninguno'}`);
       const texto = contexto.slice(b.start, b.end).trim();
       const avisos = texto.length > LIMITE_TEMA * 2 ? [`El tema mide ${texto.length} caracteres: divídelo en subtemas o compáctalo.`] : [];
-      const mencionado_en = (await this.enlacesA(id, b.ruta)).map(x => `${x.desde}${x.tema ? ' › ' + x.tema : ''}`);
+      const mencionado_en = (await this.enlacesA(id, b.ruta, vis)).map(x => `${x.desde}${x.tema ? ' › ' + x.tema : ''}`);
       return { ...base, tema: b.ruta, version: hash(b.body), texto, enlaces: parseLinks(b.body).map(l => l.proyecto + (l.ruta ? ' › ' + l.ruta : '')), mencionado_en, avisos };
     }
 
@@ -100,17 +113,18 @@ export class Store {
       return `${'  '.repeat(t.nivel - 2)}- ${t.ruta} (${t.chars} c${m.actualizado ? ` · ${m.actualizado.slice(0, 10)} ${m.autor}` : ''})`;
     });
     const intro = contexto.split(/\n##\s/)[0].replace(/^#\s.*\n/, '').trim().slice(0, 600);
-    const recientes = (await this.eventos({ proyecto: id, max: 5 })).map(fmtEvento);
+    const recientes = (await this.eventos({ proyecto: id, max: 5, vis })).map(fmtEvento);
     const avisos = contexto.length > LIMITE_CONTEXTO ? [`El contexto completo mide ${contexto.length} caracteres: compacta los temas más largos.`] : [];
-    const mencionado_en = [...new Set((await this.enlacesA(id)).map(x => `${x.desde}${x.tema ? ' › ' + x.tema : ''} → ${x.hacia || id}`))];
-    const sin_enlazar = (await this.sinEnlazar(id, 5)).map(x => `${x.proyecto}${x.tema ? ' › ' + x.tema : ''}: «${x.texto}»`);
+    const mencionado_en = [...new Set((await this.enlacesA(id, null, vis)).map(x => `${x.desde}${x.tema ? ' › ' + x.tema : ''} → ${x.hacia || id}`))];
+    const sin_enlazar = (await this.sinEnlazar(id, 5, vis)).map(x => `${x.proyecto}${x.tema ? ' › ' + x.tema : ''}: «${x.texto}»`);
     const etiquetas = [...new Set((await this.analisis()).temas.filter(t => t.proyecto === id).flatMap(t => t.tags))].map(t => '#' + t);
-    const abiertos = (await this.listaPendientes({ proyecto: id })).length;
+    const abiertos = (await this.listaPendientes({ proyecto: id, vis })).length;
     return { ...base, intro, indice: indice.join('\n') || '(sin temas todavía: créalos con ctx_escribir)', etiquetas, pendientes_abiertos: abiertos, mencionado_en, sin_enlazar, recientes, avisos };
   }
 
   // Búsqueda que ubica cada resultado en su proyecto › tema › subtema.
-  async buscar(q, { proyecto, max = 12 } = {}) {
+  async buscar(q, { proyecto, max = 12, vis = TODO } = {}) {
+    if (proyecto && !vis(proyecto)) return [];
     if (!q || q.length < 2) throw new Error('Búsqueda muy corta');
     const args = ['grep', '-n', '-i', '-I', '--fixed-strings', q, '--'];
     args.push(proyecto ? `proyectos/${checkId(proyecto)}` : 'proyectos', ...(proyecto ? [] : ['CONTEXTO.md']));
@@ -122,6 +136,7 @@ export class Store {
       if (res.length >= max) break;
       const [file, line, ...rest] = l.split(':');
       const m = file.match(/^proyectos\/([^/]+)\/(\w+)\.md$/);
+      if (m && !vis(m[1])) continue;
       let ruta = null;
       if (m && m[2] === 'contexto') {
         cache[file] ??= await readOr(this.p(file), '');
@@ -132,22 +147,24 @@ export class Store {
     return res;
   }
 
-  async eventos({ proyecto, desde, max = 50, excluirAutor } = {}) {
+  async eventos({ proyecto, desde, hasta, max = 50, excluirAutor, vis = TODO } = {}) {
     const raw = await readOr(this.p('eventos.jsonl'), '');
     let evs = raw.split('\n').filter(Boolean).map(l => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
+    evs = evs.filter(e => e.id ? vis(e.id) : true);
     if (proyecto) evs = evs.filter(e => e.id === proyecto);
+    if (hasta) evs = evs.filter(e => e.ts <= hasta);
     if (desde) evs = evs.filter(e => e.ts > desde);
     if (excluirAutor) evs = evs.filter(e => e.autor !== excluirAutor);
     return evs.slice(-max);
   }
 
   // Lo que cambió desde la última vez que este lector preguntó. Avanza su marcador.
-  async novedades({ lector, desde, max = 30 }) {
+  async novedades({ lector, desde, max = 30, vis = TODO }) {
     const nombre = safeName(lector);
     const file = path.join(this.estadoDir, 'cursores.json');
     const cursores = JSON.parse(await readOr(file, '{}'));
     const inicio = desde || cursores[nombre] || null;
-    const evs = await this.eventos({ desde: inicio, max: 500 });
+    const evs = await this.eventos({ desde: inicio, max: 500, vis });
     cursores[nombre] = new Date().toISOString();
     await writeJson(file, cursores);
     if (!inicio) return { primera_vez: true, texto: 'Primera visita: no hay marcador previo. Usa el índice de proyectos.', total: 0 };
@@ -169,15 +186,17 @@ export class Store {
   }
 
   // Datos para el grafo: proyectos, temas, relaciones, derivaciones y temas compartidos.
-  async grafo() {
-    const { idx, temas } = await this.analisis();
+  async grafo(vis = TODO) {
+    const a0 = await this.analisis();
+    const idx = a0.idx, temas = a0.temas.filter(t => vis(t.proyecto));
     const nodes = [], links = [], porTitulo = {}, ids = new Set();
     const t0 = id => idx.proyectos[id]?.creado;
     for (const [id, m] of Object.entries(idx.proyectos)) {
+      if (!vis(id)) continue;
       nodes.push({ id, tipo: 'proyecto', nombre: m.nombre, estado: m.estado, resumen: m.resumen, t: m.creado });
       ids.add(id);
-      if (m.deriva_de && idx.proyectos[m.deriva_de]) links.push({ source: m.deriva_de, target: id, tipo: 'deriva' });
-      for (const r of m.relacionados || []) if (id < r) links.push({ source: id, target: r, tipo: 'relacion' });
+      if (m.deriva_de && idx.proyectos[m.deriva_de] && vis(m.deriva_de)) links.push({ source: m.deriva_de, target: id, tipo: 'deriva' });
+      for (const r of m.relacionados || []) if (id < r && vis(r)) links.push({ source: id, target: r, tipo: 'relacion' });
     }
     for (const t of temas) {
       if (!t.ruta) continue;
@@ -208,6 +227,7 @@ export class Store {
       for (let i = 1; i < distintos.length; i++) links.push({ source: distintos[0], target: distintos[i], tipo: 'compartido' });
     }
     for (const [aid, a] of Object.entries(await this.autos())) {
+      if (a.proyecto ? !vis(a.proyecto) : !vis.admin) continue;
       nodes.push({ id: `auto:${aid}`, tipo: 'automatizacion', nombre: a.nombre, estado: a.estado, t: a.creado });
       if (a.proyecto && ids.has(a.proyecto)) links.push({ source: a.proyecto, target: `auto:${aid}`, tipo: 'automatiza' });
     }
@@ -250,10 +270,10 @@ export class Store {
   }
 
   // Quién enlaza a este proyecto (o a uno de sus temas).
-  async enlacesA(id, ruta) {
+  async enlacesA(id, ruta, vis = TODO) {
     const { temas } = await this.analisis();
     const out = [];
-    for (const t of temas) for (const l of t.links) {
+    for (const t of temas) if (vis(t.proyecto)) for (const l of t.links) {
       if (l.proyecto !== id) continue;
       if (ruta && !(l.ruta && (norm(l.ruta) === norm(ruta) || norm(l.ruta).startsWith(norm(ruta) + '/')))) continue;
       if (t.proyecto === id && !ruta) continue;
@@ -263,14 +283,14 @@ export class Store {
   }
 
   // Textos de otros proyectos que nombran a este sin enlazarlo.
-  async sinEnlazar(id, max = 8) {
+  async sinEnlazar(id, max = 8, vis = TODO) {
     const { idx, temas } = await this.analisis();
     const m = idx.proyectos[id];
     if (!m) return [];
     const nombres = [...new Set([m.nombre, id].filter(x => x && x.length >= 4))];
     const out = [];
     for (const t of temas) {
-      if (t.proyecto === id || t.links.some(l => l.proyecto === id)) continue;
+      if (t.proyecto === id || !vis(t.proyecto) || t.links.some(l => l.proyecto === id)) continue;
       const limpio = t.texto.replace(/\[\[[^\]]*\]\]/g, '');
       for (const n of nombres) {
         const i = limpio.toLowerCase().indexOf(n.toLowerCase());
@@ -283,17 +303,17 @@ export class Store {
     return out;
   }
 
-  async etiquetas() {
+  async etiquetas(vis = TODO) {
     const { temas } = await this.analisis();
     const mapa = {};
-    for (const t of temas) for (const tag of t.tags) (mapa[tag] ||= []).push(`${t.proyecto}${t.ruta ? ' › ' + t.ruta : t.seccion ? ' › ' + t.seccion : ''}`);
+    for (const t of temas.filter(x => vis(x.proyecto))) for (const tag of t.tags) (mapa[tag] ||= []).push(`${t.proyecto}${t.ruta ? ' › ' + t.ruta : t.seccion ? ' › ' + t.seccion : ''}`);
     return Object.entries(mapa).sort((a, b) => b[1].length - a[1].length).map(([tag, donde]) => ({ tag, total: donde.length, donde: [...new Set(donde)] }));
   }
 
-  async listaPendientes({ proyecto, responsable, estado = 'abiertos', vencidos, etiqueta } = {}) {
+  async listaPendientes({ proyecto, responsable, estado = 'abiertos', vencidos, etiqueta, vis = TODO } = {}) {
     const { pendientes } = await this.analisis();
     const hoy = new Date().toISOString().slice(0, 10);
-    return pendientes.filter(p =>
+    return pendientes.filter(p => vis(p.proyecto) &&
       (!proyecto || p.proyecto === proyecto) &&
       (!responsable || p.responsable === safeName(responsable).toLowerCase()) &&
       (estado === 'todos' || (estado === 'cerrados' ? p.hecho : !p.hecho)) &&
@@ -334,8 +354,8 @@ export class Store {
   }
 
   // Bitácora: resumen por día de lo que cambió, quién y dónde.
-  async bitacora({ dias = 7, dia } = {}) {
-    const evs = await this.eventos({ max: 100000 });
+  async bitacora({ dias = 7, dia, vis = TODO } = {}) {
+    const evs = await this.eventos({ max: 100000, vis });
     const porDia = {};
     for (const e of evs) { const d = e.ts.slice(0, 10); if (dia && d !== dia) continue; (porDia[d] ||= []).push(e); }
     return Object.keys(porDia).sort().reverse().slice(0, dia ? 1 : dias).map(d => {
@@ -364,9 +384,9 @@ export class Store {
   }
 
   // Lista plana para el buscador rápido (Cmd+K).
-  async buscable() {
+  async buscable(vis = TODO) {
     const { idx, temas } = await this.analisis();
-    return temas.filter(t => !t.seccion).map(t => ({ p: t.proyecto, r: t.ruta, n: t.ruta ? t.titulo : idx.proyectos[t.proyecto]?.nombre, x: oneLine(t.texto.replace(/[#*`>\[\]]/g, ' ')).slice(0, 240) }));
+    return temas.filter(t => !t.seccion && vis(t.proyecto)).map(t => ({ p: t.proyecto, r: t.ruta, n: t.ruta ? t.titulo : idx.proyectos[t.proyecto]?.nombre, x: oneLine(t.texto.replace(/[#*`>\[\]]/g, ' ')).slice(0, 240) }));
   }
 
 
@@ -459,23 +479,23 @@ export class Store {
     return { id, ...a, metas, faltante, salud, ultima, ejecuciones_7d: ok7.length, errores_7d: ok7.filter(r => r.estado === 'error').length, recientes: runs.slice(0, 12) };
   }
 
-  async listaAutos() {
+  async listaAutos(vis = TODO) {
     const all = await this.autos();
     const out = [];
-    for (const id of Object.keys(all)) out.push(await this.estadoAuto(id));
+    for (const id of Object.keys(all)) if (all[id].proyecto ? vis(all[id].proyecto) : vis.admin !== false) out.push(await this.estadoAuto(id));
     return out;
   }
 
   // --- Escritura ---------------------------------------------------------------
 
-  crearProyecto({ id, nombre, resumen, relacionados = [], deriva_de, temas = [], estado = 'activo', autor }) {
+  crearProyecto({ id, nombre, resumen, relacionados = [], deriva_de, temas = [], estado = 'activo', acceso = [], autor }) {
     return this.serial(async () => {
       checkId(id);
       const idx = await this.index();
       if (idx.proyectos[id]) throw new Error(`Ya existe "${id}"`);
       if (deriva_de && !idx.proyectos[deriva_de]) throw new Error(`deriva_de: no existe "${deriva_de}"`);
       const ahora = now();
-      idx.proyectos[id] = { nombre, resumen: oneLine(resumen), estado, relacionados: [], deriva_de: deriva_de || undefined, temas: {}, creado: ahora, actualizado: ahora };
+      idx.proyectos[id] = { nombre, resumen: oneLine(resumen), estado, relacionados: [], deriva_de: deriva_de || undefined, acceso: [...new Set(acceso.map(e => String(e).toLowerCase()))], temas: {}, creado: ahora, actualizado: ahora };
       await fs.mkdir(this.p('proyectos', id), { recursive: true });
       const cuerpoTemas = temas.map(t => `## ${oneLine(t)}\n\n`).join('');
       await fs.writeFile(this.p('proyectos', id, 'contexto.md'), `# ${nombre}\n\n${resumen}\n\n${cuerpoTemas}`);
@@ -559,7 +579,7 @@ export class Store {
     });
   }
 
-  meta({ id, nombre, resumen, estado, relacionados, deriva_de, autor }) {
+  meta({ id, nombre, resumen, estado, relacionados, deriva_de, acceso, autor }) {
     return this.serial(async () => {
       const idx = await this.index();
       const m = getMeta(idx, id);
@@ -571,9 +591,10 @@ export class Store {
         m.deriva_de = deriva_de || undefined;
       }
       if (relacionados) setRelaciones(idx, id, relacionados);
+      if (acceso) m.acceso = [...new Set(acceso.map(e => String(e).toLowerCase()))];
       m.actualizado = now();
       await writeJson(this.p('index.json'), idx);
-      await this.anotar({ id, autor, nota: 'Actualiza ficha' });
+      await this.anotar({ id, autor, nota: acceso ? 'Actualiza acceso' : 'Actualiza ficha' });
       await this.commit(autor, `[${id}] ficha`);
       return { ok: true, ficha: m };
     });
@@ -755,7 +776,8 @@ const exists = f => fs.access(f).then(() => true, () => false);
 const readOr = (f, d) => fs.readFile(f, 'utf8').catch(() => d);
 const writeJson = (f, o) => fs.writeFile(f, JSON.stringify(o, null, 2) + '\n');
 
-export const PROTOCOLO = `Protocolo v4 (toda IA conectada):
+export const PROTOCOLO = `Protocolo v5 (toda IA conectada):
+0. Este servidor ES la memoria de proyectos del usuario. Úsalo en TODA conversación sin que te lo pidan: al empezar llama ctx_inicio una vez y, cuando la conversación produzca algo relevante, guárdalo en su proyecto y tema. No uses otra memoria para estos proyectos.
 1. Inicio: ctx_inicio con tu lector (ej. "claude-omar") una vez. Trae el contexto principal, los proyectos en una línea y las novedades desde tu última visita. No releas lo que no cambió.
 2. Lectura mínima: ctx_proyecto(id) da el índice de temas; abre solo el tema o subtema necesario con ctx_proyecto(id, tema). Los relacionados vienen en una línea; ábrelos solo si la tarea lo exige.
 3. Captura: si la conversación produce algo relevante (decisión, dato, avance, problema) sobre un proyecto, escríbelo con ctx_escribir en el tema/subtema que corresponda. Si no existe el tema, créalo. Una idea por subtema, en resumen.

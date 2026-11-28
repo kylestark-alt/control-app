@@ -18,3 +18,12 @@ En el droplet: `control llaves`, `control actualizar`, `control rotar <TOKEN>`, 
 - Bitácora diaria, historial por tema (git), buscador rápido ⌘K, grafo local por proyecto y línea de tiempo animada.
 
 
+
+## Permisos
+El admin (`ADMIN_EMAILS`) ve todo. Cada proyecto tiene `acceso` (lista de correos): los demás solo ven y editan esos proyectos, en MCP, API web y exportaciones. Lo que crea un usuario queda visible solo para él (y el admin). Las automatizaciones siguen la visibilidad de su proyecto.
+
+## Exportar e importar
+`/web/exportar` (o `GET /api/exportar` con token): `proyectos=a,b`, `desde`, `hasta`, `etiqueta`, `tema`, `relacionados=1`, `formato=json|md`. El JSON se importa en otra instancia con «Exportar e importar → Importar» o `POST /api/importar`.
+
+## Marca
+`BRAND` y `PRODUCT` en `/etc/control.env` cambian el nombre que se muestra (por defecto `pure` · `control`).

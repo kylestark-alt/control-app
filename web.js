@@ -12,18 +12,23 @@ const I = {
   conectar: '<path d="M9 7V3M15 7V3M7 7h10v4a5 5 0 0 1-10 0V7Z"/><path d="M12 16v5"/>',
   doc: '<path d="M6 3.5h8l4 4v13H6z"/><path d="M14 3.5v4h4"/>',
   auto: '<path d="M13 2.5 5 13.5h6l-1 8 8-11h-6l1-8Z"/>',
+  linea: '<path d="M3 12h18"/><circle cx="7" cy="12" r="2.2"/><circle cx="14" cy="12" r="3.2"/><circle cx="19.5" cy="12" r="1.5"/>',
+  datos: '<path d="M12 3v12m0 0-4-4m4 4 4-4"/><path d="M4 17v3h16v-3"/>',
   buscar: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
   reloj: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
   play: '<path d="M8 5.5v13l10-6.5z"/>',
 };
 const icon = k => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${I[k]}</svg>`;
 
+const escS = v => String(v ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
 export function renderBiblioteca(data, nonce) {
+  const marca = data.marca || { principal: 'pure', producto: 'control' };
   const json = JSON.stringify(data).replace(/</g, '\\u003c');
   const css = ['ix-saas-shell', 'ix-theme', 'ix-motion', 'ix-data', 'ix-dash'].map(f => `<link rel="stylesheet" href="${FW}/assets/${f}.css?v=${FW_V}">`).join('');
   return `<!doctype html><html lang="es"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#f4f2ec">
-<title>Control · Pure</title>${css}
+<title>${escS(marca.producto)} · ${escS(marca.principal)}</title>${css}
 <style>
 :root{--ix-accent:#4e66ff;--c-der:#e0782f;--c-sub:#8b5cf6;--c-tag:#1f9d61}
 .c-wrap{padding:6px 0 calc(var(--ix-content-bottom,40px) + 24px)}
@@ -91,13 +96,26 @@ canvas.c-cv{width:100%;height:100%;display:block;touch-action:none;cursor:grab}
 .c-bar{height:8px;border-radius:99px;background:var(--ix-line);overflow:hidden;margin-top:5px}.c-bar i{display:block;height:100%;border-radius:99px;background:var(--c,var(--ix-accent))}
 .c-falta li{margin:0 0 6px;font-size:13.5px}.c-runs{display:flex;gap:3px;align-items:flex-end;height:26px;margin-top:8px}.c-runs i{flex:1;max-width:14px;border-radius:3px;background:var(--c)}
 @media(max-width:980px){.c-cols{grid-template-columns:1fr}}
+.c-tlw{margin-top:12px;padding:0;overflow:hidden}.c-tls{overflow:auto;max-height:calc(100svh - var(--ix-content-top,96px) - 260px);min-height:360px}
+.c-tlg{display:grid;position:relative}.c-tlg .h{position:sticky;top:0;z-index:3;background:var(--ix-surface,#fff);border-bottom:1px solid var(--ix-line);font-size:11px;color:var(--ix-muted);text-align:center;padding:8px 0 6px;white-space:nowrap}
+.c-tlg .h.grp{font-weight:780;color:var(--ix-ink);text-align:left;padding-left:6px;border-left:1px solid var(--ix-line)}
+.c-tlg .h.hoy{color:var(--ix-accent);font-weight:780}.c-tlg .lab{position:sticky;left:0;z-index:2;background:var(--ix-surface,#fff);border-right:1px solid var(--ix-line);border-bottom:1px solid var(--ix-line);padding:8px 12px;display:flex;flex-direction:column;justify-content:center;gap:4px;cursor:pointer}
+.c-tlg .lab b{font-size:13.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.c-tlg .lab .w{height:5px;border-radius:9px;background:var(--ix-line);overflow:hidden}.c-tlg .lab .w i{display:block;height:100%;background:var(--c)}
+.c-tlg .lab small{font-size:11px;color:var(--ix-muted)}.c-tlg .corner{position:sticky;left:0;top:0;z-index:4;background:var(--ix-surface,#fff);border-right:1px solid var(--ix-line);border-bottom:1px solid var(--ix-line)}
+.c-tlg .cel{border-bottom:1px solid var(--ix-line);display:flex;align-items:center;justify-content:center;position:relative}.c-tlg .cel.hoy{background:color-mix(in srgb,var(--ix-accent) 6%,transparent)}.c-tlg .cel.fin{background:color-mix(in srgb,var(--ix-line) 25%,transparent)}
+.c-dot{border-radius:50%;background:var(--c);opacity:var(--o,1);cursor:pointer;border:0;padding:0;transition:transform .12s}.c-dot:hover{transform:scale(1.15)}.c-dot.sel{outline:3px solid var(--ix-ink);outline-offset:2px}
+.c-due{position:absolute;top:4px;right:4px;width:9px;height:9px;transform:rotate(45deg);background:#d64545;border-radius:2px}.c-due.ok{background:#1f9d61}
+.c-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin:8px 0 14px}.c-form label{display:flex;flex-direction:column;gap:6px;font-size:13px;color:var(--ix-muted)}
+.c-form input[type=date],.c-form input[type=text],.c-form input[type=email]{height:42px;padding:0 12px;border:1px solid var(--ix-line);border-radius:var(--ix-control-radius);background:var(--ix-surface,#fff);color:var(--ix-ink);font:inherit}
+.c-pjs{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 12px}.c-pjs label{display:inline-flex;align-items:center;gap:7px;padding:7px 12px;border:1px solid var(--ix-line);border-radius:999px;font-size:13.5px;cursor:pointer}.c-pjs input{accent-color:var(--ix-accent)}
+.c-res-box{margin-top:12px;padding:12px 14px;border-radius:12px;background:var(--ix-bg);font-size:13.5px;white-space:pre-wrap}
 @media(max-width:980px){.c-mnav{display:block}.c-grid{grid-template-columns:1fr}.c-mobile-pj{display:block}.c-tl li{grid-template-columns:1fr;gap:2px}.c-user,.c-k kbd{display:none}
   .c-gbar{width:auto;flex-direction:row;flex-wrap:wrap;padding:8px 10px}.c-gbar .c-ley,.c-gbar .c-note{display:none}.c-col-side{order:2}}
 </style></head>
 <body class="ix-shell" data-ix-surface="control">
 <div class="ix-viewport" data-ix-viewport>
 <header class="ix-topbar has-nav">
-  <a class="ix-wordmark" href="/"><span class="ix-wordmark-main">pure<b>.</b></span><span class="ix-wordmark-product">control</span></a>
+  <a class="ix-wordmark" href="/"><span class="ix-wordmark-main">${escS(marca.principal)}<b>.</b></span><span class="ix-wordmark-product">${escS(marca.producto)}</span></a>
   <div class="ix-nav-actions">
     <button class="c-k" type="button" data-k>${icon('buscar')}<span>Buscar</span><kbd>⌘K</kbd></button>
     <button class="ix-theme-toggle" type="button" data-ix-theme-toggle aria-pressed="false" aria-label="Cambiar tema"><svg viewBox="0 0 24 24" aria-hidden="true"><mask id="ctt"><rect width="24" height="24" fill="#fff"/><circle class="ix-tt-cut" cx="30" cy="0" r="7" fill="#000"/></mask><circle class="ix-tt-disc" cx="12" cy="12" r="5" fill="currentColor" mask="url(#ctt)"/><g class="ix-tt-rays" stroke="currentColor" stroke-width="2" stroke-linecap="round" fill="none"><path d="M12 1.8v2.1M12 20.1v2.1M1.8 12h2.1M20.1 12h2.1M4.8 4.8l1.5 1.5M17.7 17.7l1.5 1.5M4.8 19.2l1.5-1.5M17.7 6.3l1.5-1.5"/></g></svg></button>
@@ -129,7 +147,7 @@ const hoy=new Date().toISOString().slice(0,10);
 const ids=Object.keys(D.proyectos).sort((a,b)=>(D.proyectos[b].actualizado||'').localeCompare(D.proyectos[a].actualizado||''));
 const nombre=id=>D.proyectos[id]?.nombre||id;
 let S={vista:'proyecto',id:ids[0]||null,sec:'contexto',fp:'',fa:'',fr:'',fe:'',festado:'abiertos',fv:false,ir:null};
-const VISTAS=[['proyecto','Proyectos','proyectos'],['grafo','Grafo','grafo'],['pendientes','Pendientes','pendientes'],['automatizaciones','Automatizaciones','auto'],['bitacora','Bitácora','bitacora'],['principal','Contexto principal','principal'],['conectar','Conectar IA','conectar']];
+const VISTAS=[['proyecto','Proyectos','proyectos'],['linea','Línea de tiempo','linea'],['grafo','Grafo','grafo'],['pendientes','Pendientes','pendientes'],['automatizaciones','Automatizaciones','auto'],['bitacora','Bitácora','bitacora'],['principal','Contexto principal','principal'],['datos','Exportar e importar','datos'],['conectar','Conectar IA','conectar']];
 const go=p=>{Object.assign(S,p);render()};
 
 function render(){
@@ -143,9 +161,9 @@ function render(){
     '<span class="ix-side-sep" aria-hidden="true"></span><div class="ix-side-label">Proyectos</div>'+
     ids.map(id=>{const p=D.proyectos[id];return '<button type="button" class="c-pj" data-p="'+id+'"'+(S.vista==='proyecto'&&S.id===id?' aria-current="page"':'')+'>'+ICON.doc+'<span>'+esc(p.nombre)+'</span><span class="ix-count">'+p.indice.length+'</span></button>'}).join('');
   for(const g of GRAFOS)g.run=false;GRAFOS.length=0;
-  ({proyecto:vProyecto,grafo:vGrafo,pendientes:vPendientes,automatizaciones:vAutos,bitacora:vBitacora,principal:vPrincipal,conectar:vConectar})[S.vista]($('#view'));
+  ({proyecto:vProyecto,linea:vLinea,datos:vDatos,grafo:vGrafo,pendientes:vPendientes,automatizaciones:vAutos,bitacora:vBitacora,principal:vPrincipal,conectar:vConectar})[S.vista]($('#view'));
 }
-function head(t,sub,tools=''){return '<header class="ix-dash-head"><div><span class="ix-eyebrow">PURE · CONTROL</span><h1>'+t+'</h1><p>'+sub+'</p></div><div class="ix-dash-tools">'+tools+'</div></header>'}
+function head(t,sub,tools=''){return '<header class="ix-dash-head"><div><span class="ix-eyebrow">'+esc((D.marca.principal+' · '+D.marca.producto).toUpperCase())+'</span><h1>'+t+'</h1><p>'+sub+'</p></div><div class="ix-dash-tools">'+tools+'</div></header>'}
 function kpi(label,valor,tono,extra=''){return '<article class="ix-card ix-kpi ix-lift" style="--ix-tone:'+tono+'"><p class="ix-kpi-label">'+label+'</p><div class="ix-kpi-value"><span>'+valor+'</span>'+extra+'</div></article>'}
 function opts(lista,sel,todos){return '<option value="">'+todos+'</option>'+lista.map(([v,l])=>'<option value="'+esc(v)+'"'+(v===sel?' selected':'')+'>'+esc(l)+'</option>').join('')}
 const ref=(p,t)=>'<button class="c-chip" data-p="'+p+'"'+(t?' data-t="'+esc(t)+'"':'')+'><i></i>'+esc(nombre(p))+(t?' › '+esc(t):'')+'</button>';
@@ -164,6 +182,7 @@ function vProyecto(v){
     hijos.map(h=>'<button class="c-chip" style="--c:var(--c-der)" data-p="'+h+'"><i></i>Rama: '+esc(nombre(h))+'</button>').join('')+
     (p.relacionados||[]).map(r=>'<button class="c-chip" data-p="'+r+'"><i></i>'+esc(nombre(r))+'</button>').join('')+
     tags.map(t=>'<button class="c-tag" style="--c:var(--c-tag)" data-tag="'+esc(t.tag)+'">#'+esc(t.tag)+'</button>').join('')+
+    (p.acceso?'<button class="c-chip" style="--c:var(--c-sub)" data-share="'+S.id+'"><i></i>'+(p.acceso.length?'Visible para: '+esc(p.acceso.join(', ')):'Solo admin')+' · Compartir</button>':'')+
     D.autos.filter(a=>a.proyecto===S.id).map(a=>'<button class="c-chip" style="--c:var(--c-der)" data-v="automatizaciones"><i></i>⚡ '+esc(a.nombre)+'</button>').join('');
   const toc='<article class="ix-card c-toc"><h3>Índice</h3>'+(p.indice.map(t=>'<a class="'+(t.nivel===3?'sub':'')+'" data-t="'+esc(t.ruta)+'"><span>'+esc(t.titulo)+'</span><small>'+t.chars+'</small><button type="button" title="Historial" data-h="'+esc(t.ruta)+'">'+ICON.reloj+'</button></a>').join('')||'<p class="c-note">Sin temas todavía.</p>')+'</article>';
   const men='<article class="ix-card"><h3>Mencionado en</h3>'+(p.mencionado.length?'<ul class="c-list">'+p.mencionado.map(m=>'<li>'+ref(m.desde,m.tema)+(m.hacia?' <span class="c-note">→ '+esc(m.hacia)+'</span>':'')+'</li>').join('')+'</ul>':'<p class="c-note">Nadie enlaza aquí todavía. Usa [['+S.id+'#Tema]] en otro proyecto.</p>')+'</article>';
@@ -218,6 +237,93 @@ function vAutos(v){
         '<div><h4>Ejecuciones</h4><p class="c-note" style="margin:0">Última: '+(a.ultima?fecha(a.ultima.ts)+' · '+esc(a.ultima.estado):'—')+'</p><p class="c-note" style="margin:2px 0 0">7 días: '+a.ejecuciones_7d+' · errores: '+a.errores_7d+(a.cada_horas?' · cada '+a.cada_horas+' h':'')+'</p>'+barras+(a.ultima?.nota?'<p class="c-note" style="margin-top:8px">'+esc(a.ultima.nota)+'</p>':'')+'</div></div></article>'}).join('')||'<article class="ix-card c-empty" style="margin-top:12px">Sin automatizaciones. Cualquier IA conectada puede crearlas con ctx_automatizacion.</article>');
 }
 
+// ---------------------------------------------------------------- Línea de tiempo
+const PAL=['#4e66ff','#e0782f','#1f9d61','#8b5cf6','#d64545','#0e9cb0','#c2417a','#7a8a12','#5b6b7a','#b8860b'];
+const colorDe=id=>PAL[ids.indexOf(id)%PAL.length];
+const pad=n=>String(n).padStart(2,'0');
+const ESC={hora:{n:'Hora',key:d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())+'T'+pad(d.getHours()),paso:d=>d.setHours(d.getHours()+1),lab:d=>pad(d.getHours()),grp:d=>d.getHours()===0,grpLab:d=>d.toLocaleDateString('es-MX',{weekday:'short',day:'numeric',month:'short'}),w:38,max:24*7},
+  dia:{n:'Día',key:d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate()),paso:d=>d.setDate(d.getDate()+1),lab:d=>d.getDate(),grp:d=>d.getDate()===1,grpLab:d=>d.toLocaleDateString('es-MX',{month:'long',year:'numeric'}),w:40,max:400},
+  mes:{n:'Mes',key:d=>d.getFullYear()+'-'+pad(d.getMonth()+1),paso:d=>d.setMonth(d.getMonth()+1),lab:d=>d.toLocaleDateString('es-MX',{month:'short'}),grp:d=>d.getMonth()===0,grpLab:d=>String(d.getFullYear()),w:64,max:240},
+  'año':{n:'Año',key:d=>String(d.getFullYear()),paso:d=>d.setFullYear(d.getFullYear()+1),lab:d=>d.getFullYear(),grp:()=>false,grpLab:()=>'',w:90,max:50}};
+function inicioDe(esc,d){const x=new Date(d);x.setMinutes(0,0,0);if(esc!=='hora')x.setHours(0);if(esc==='mes'||esc==='año')x.setDate(1);if(esc==='año')x.setMonth(0);return x}
+function pesos(){
+  const w={};for(const id of ids){const p=D.proyectos[id],ev=D.eventos.filter(e=>e.id===id),pa=D.pendientes.filter(x=>x.proyecto===id&&!x.hecho),ve=pa.filter(x=>x.vence&&x.vence<hoy).length,au=D.autos.filter(a=>a.proyecto===id);
+    const rec=ev.filter(e=>Date.now()-new Date(e.ts)<14*864e5).length;
+    w[id]={total:ev.length+p.indice.length*2+pa.length*3+ve*5+au.length*4+rec*2,ev:ev.length,pa:pa.length,ve,au:au.length,rec}}
+  const mx=Math.max(1,...Object.values(w).map(x=>x.total));for(const k in w)w[k].n=w[k].total/mx;return w;
+}
+function vLinea(v){
+  S.esc=S.esc||'dia';const E=ESC[S.esc],W=pesos();
+  const filas=ids.slice().sort((a,b)=>W[b].total-W[a].total);
+  const evs=D.eventos.filter(e=>e.id&&D.proyectos[e.id]);
+  const futuros=D.pendientes.filter(p=>p.vence&&D.proyectos[p.proyecto]).map(p=>new Date(p.vence+'T12:00'));
+  const fechas=[...evs.map(e=>new Date(e.ts)),...futuros,new Date()];
+  let ini=inicioDe(S.esc,new Date(Math.min(...fechas))),fin=inicioDe(S.esc,new Date(Math.max(...fechas)));
+  const minimo={hora:36,dia:21,mes:12,'año':5}[S.esc],antes=new Date();for(let i=0;i<minimo-3;i++){const x=new Date(antes);({hora:()=>antes.setHours(antes.getHours()-1),dia:()=>antes.setDate(antes.getDate()-1),mes:()=>antes.setMonth(antes.getMonth()-1),'año':()=>antes.setFullYear(antes.getFullYear()-1)})[S.esc]()}
+  const tope=inicioDe(S.esc,antes);if(tope<ini)ini=tope;const desp=new Date();for(let i=0;i<2;i++)E.paso(desp);if(inicioDe(S.esc,desp)>fin)fin=inicioDe(S.esc,desp);
+  const cols=[];for(const d=new Date(ini);d<=fin&&cols.length<E.max+60;E.paso(d))cols.push(new Date(d));
+  while(cols.length>E.max)cols.shift();
+  const keyHoy=E.key(new Date()),idxCol={};cols.forEach((d,i)=>idxCol[E.key(d)]=i);
+  const cuenta={},maxC={v:1};for(const e of evs){const k=E.key(new Date(e.ts));if(idxCol[k]===undefined)continue;const c=(cuenta[e.id+'|'+k]||=[]);c.push(e);maxC.v=Math.max(maxC.v,c.length)}
+  const due={};for(const p of D.pendientes)if(p.vence&&D.proyectos[p.proyecto]){const k=E.key(new Date(p.vence+'T12:00'));(due[p.proyecto+'|'+k]||=[]).push(p)}
+  const rowH=id=>Math.round(60+W[id].n*30);
+  let h='<div class="corner"></div>';
+  cols.forEach((d,i)=>{const k=E.key(d);h+='<div class="h'+(E.grp(d)?' grp':'')+(k===keyHoy?' hoy':'')+'" style="grid-row:1;grid-column:'+(i+2)+'" title="'+esc(E.grpLab(d))+'">'+(E.grp(d)?esc(E.grpLab(d)):esc(E.lab(d)))+'</div>'});
+  filas.forEach((id,r)=>{const p=D.proyectos[id],w=W[id],c=colorDe(id),row=r+2;
+    h+='<div class="lab" style="grid-row:'+row+';--c:'+c+'" data-p="'+id+'"><b>'+esc(p.nombre)+'</b><div class="w"><i style="width:'+Math.max(4,Math.round(w.n*100))+'%"></i></div><small>'+w.ev+' cambios · '+w.pa+' pend.'+(w.ve?' · <span style="color:#d64545">'+w.ve+' vencidos</span>':'')+(w.au?' · ⚡'+w.au:'')+'</small></div>';
+    cols.forEach((d,i)=>{const k=E.key(d),l=cuenta[id+'|'+k],dv=due[id+'|'+k];
+      const sz=l?Math.round(10+Math.sqrt(l.length/maxC.v)*(18+w.n*14)):0, op=(0.55+0.45*w.n).toFixed(2);
+      h+='<div class="cel'+(k===keyHoy?' hoy':'')+(k>keyHoy?' fin':'')+'" style="grid-row:'+row+';grid-column:'+(i+2)+'">'+(l?'<button class="c-dot'+(S.tlsel===id+'|'+k?' sel':'')+'" data-tl="'+id+'|'+k+'" style="--c:'+c+';--o:'+op+';width:'+sz+'px;height:'+sz+'px" title="'+l.length+' cambios"></button>':'')+(dv?'<span class="c-due'+(dv.every(x=>x.hecho)?' ok':'')+'" title="'+esc(dv.map(x=>x.texto).join(' · '))+'"></span>':'')+'</div>'})});
+  const segE='<div class="ix-seg is-light">'+Object.entries(ESC).map(([k,x])=>'<button type="button" data-esc="'+k+'" class="'+(S.esc===k?'is-active':'')+'">'+x.n+'</button>').join('')+'</div>';
+  let det='';
+  if(S.tlsel&&cuenta[S.tlsel]){const [pid,k]=S.tlsel.split('|');const l=cuenta[S.tlsel];
+    det='<article class="ix-card" style="margin-top:12px"><h3>'+esc(nombre(pid))+' · '+esc(k.replace('T',' ')+(S.esc==='hora'?':00':''))+' · '+l.length+' cambios</h3><ul class="c-tl">'+l.map(e=>'<li><time>'+hora(e.ts)+'</time><b>'+esc(e.autor)+'</b><span>'+(e.tema?ref(e.id,e.tema)+' ':'')+esc(e.nota)+'</span></li>').join('')+'</ul></article>'}
+  v.innerHTML=head('Línea de tiempo','Cada fila es un proyecto: más alta y más intensa cuanto más pesa (actividad, temas, pendientes, vencidos y automatizaciones). Cada punto agrupa los cambios del periodo; los rombos marcan vencimientos.',segE)+
+    '<article class="ix-card c-tlw"><div class="c-tls" id="tls"><div class="c-tlg" style="grid-template-columns:220px repeat('+cols.length+','+E.w+'px);grid-template-rows:34px '+filas.map(id=>rowH(id)+'px').join(' ')+'">'+h+'</div></div></article>'+det;
+  const sc=$('#tls');if(sc){const i=idxCol[keyHoy]??cols.length-1;sc.scrollLeft=Math.max(0,(i+1)*E.w-sc.clientWidth+260)}
+}
+
+// ---------------------------------------------------------------- Exportar e importar
+function vDatos(v){
+  const sel=S.expSel||new Set(ids);S.expSel=sel;
+  const card=(t,b)=>'<article class="ix-card" style="margin-top:12px"><h3>'+t+'</h3>'+b+'</article>';
+  const exp='<p class="c-note">Elige qué exportar. JSON sirve para importar en otra instancia de control (por ejemplo, migrar de esta cuenta a control.interfaz.digital); Markdown es para leer o guardar fuera.</p>'+
+    '<div class="c-pjs">'+ids.map(i=>'<label><input type="checkbox" data-exp="'+i+'"'+(sel.has(i)?' checked':'')+'> '+esc(nombre(i))+'</label>').join('')+'</div>'+
+    '<div class="c-form"><label>Desde<input type="date" id="xd"></label><label>Hasta<input type="date" id="xh"></label>'+
+    '<label>Etiqueta<select class="c-select" id="xe"><option value="">Cualquiera</option>'+D.etiquetas.map(e=>'<option>'+esc(e.tag)+'</option>').join('')+'</select></label>'+
+    '<label>Tema contiene<input type="text" id="xt" placeholder="ej. Integraciones"></label></div>'+
+    '<div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center"><label class="c-check"><input type="checkbox" id="xr"> Incluir proyectos relacionados y enlazados</label>'+
+    '<select class="c-select" id="xf"><option value="json">JSON (importable)</option><option value="md">Markdown (.tar.gz)</option></select>'+
+    '<button class="ix-btn ix-btn-accent ix-press" type="button" id="xgo">Descargar</button></div>';
+  const imp=D.usuario?.admin?card('Importar','<p class="c-note">Sube un control-export.json. Los proyectos que ya existen se omiten, se reemplazan o se importan con otro id.</p><div class="c-form"><label>Archivo<input type="file" id="if" accept=".json,application/json"></label><label>Si ya existe<select class="c-select" id="im"><option value="omitir">Omitir</option><option value="renombrar">Importar con otro id</option><option value="reemplazar">Reemplazar</option></select></label><label>Visible para (correos, opcional)<input type="text" id="ia" placeholder="persona@correo.com, otra@correo.com"></label></div><button class="ix-btn ix-btn-accent ix-press" type="button" id="igo">Importar</button><div id="ir"></div>'):'';
+  v.innerHTML=head('Exportar e importar','Todo, por proyecto, por fechas o por temas relacionados.')+card('Exportar',exp)+imp;
+}
+async function hacerImport(){
+  const f=$('#if').files[0];if(!f)return;const out=$('#ir');out.innerHTML='<div class="c-res-box">Importando…</div>';
+  try{const data=JSON.parse(await f.text());const acceso=$('#ia').value.split(',').map(x=>x.trim()).filter(Boolean);
+    const r=await fetch('/web/importar',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({data,modo:$('#im').value,acceso:acceso.length?acceso:undefined})});
+    const j=await r.json();if(!r.ok)throw new Error(j.error);
+    out.innerHTML='<div class="c-res-box">Listo: '+j.creados.length+' nuevos, '+j.reemplazados.length+' reemplazados, '+Object.keys(j.renombrados).length+' con otro id, '+j.omitidos.length+' omitidos, '+j.automatizaciones+' automatizaciones, '+j.eventos+' eventos. Recarga la página para verlos.</div>'}
+  catch(e){out.innerHTML='<div class="c-res-box" style="color:#d64545">'+esc(e.message)+'</div>'}
+}
+function descargar(){
+  const q=new URLSearchParams();const sel=[...S.expSel];if(sel.length&&sel.length<ids.length)q.set('proyectos',sel.join(','));
+  for(const [k,id] of [['desde','xd'],['hasta','xh'],['etiqueta','xe'],['tema','xt']]){const v=$('#'+id).value.trim();if(v)q.set(k,v)}
+  if($('#xr').checked)q.set('relacionados','1');q.set('formato',$('#xf').value);location.href='/web/exportar?'+q;
+}
+async function compartir(id){
+  const p=D.proyectos[id],h=$('#hist');$('#ovh').classList.add('on');
+  const todos=[...new Set([...(D.usuarios||[]),...(p.acceso||[])])];
+  h.innerHTML='<h3>Quién ve '+esc(p.nombre)+'</h3><p class="c-note">El admin siempre ve todo. Marca quién más puede verlo y escribir en él.</p><div class="c-pjs">'+todos.map(e=>'<label><input type="checkbox" data-acc="'+esc(e)+'"'+((p.acceso||[]).includes(e)?' checked':'')+'> '+esc(e)+'</label>').join('')+'</div>'+
+    '<div class="c-form"><label>Otro correo<input type="email" id="acc-extra" placeholder="persona@correo.com"></label></div><button class="ix-btn ix-btn-accent ix-press" type="button" id="acc-go" data-id="'+id+'">Guardar</button><div id="acc-r"></div>';
+}
+async function guardarAcceso(id){
+  const acceso=[...document.querySelectorAll('[data-acc]')].filter(x=>x.checked).map(x=>x.dataset.acc);const ex=$('#acc-extra').value.trim();if(ex)acceso.push(ex);
+  const r=await fetch('/web/proyectos/'+id+'/acceso',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({acceso})});const j=await r.json();
+  if(!r.ok){$('#acc-r').innerHTML='<p class="c-note" style="color:#d64545">'+esc(j.error)+'</p>';return}
+  D.proyectos[id].acceso=j.ficha.acceso;cerrarOv();render();
+}
+
 // ---------------------------------------------------------------- Bitácora
 function vBitacora(v){
   const autores=[...new Set(D.eventos.map(e=>e.autor))].sort();
@@ -233,6 +339,7 @@ function vPrincipal(v){v.innerHTML=head('Contexto principal','Lo que toda IA lee
 function vConectar(v){
   const C=D.conexion,row=(l,val)=>'<p class="c-note">'+l+'</p><div class="c-copy"><code>'+esc(val)+'</code><button class="ix-btn ix-btn-ghost ix-press" data-copy="'+esc(val)+'">Copiar</button></div>';
   const card=(t,b)=>'<article class="ix-card" style="margin-top:12px"><h3>'+t+'</h3>'+b+'</article>';
+  if(!C.mcp){v.innerHTML=head('Conectar una IA','Entra con tu cuenta de Google al conectar.')+card('Claude, ChatGPT, Cursor y cualquier cliente MCP',row('Agrega un conector personalizado con esta URL. Al conectar te pedirá entrar con Google.',C.mcpOauth)+row('Claude Code (terminal):','claude mcp add --transport http control '+C.mcpOauth));return}
   v.innerHTML=head('Conectar una IA','Con Google para el equipo; enlaces con token solo como respaldo.')+
   card('Claude (web, app y Claude Code)',row('Configuración → Conectores → Agregar conector personalizado. Al conectar te pide entrar con Google.',C.mcpOauth)+row('Claude Code (terminal):','claude mcp add --transport http control '+C.mcpOauth))+
   card('ChatGPT',row('Configuración → Apps y conectores → Modo desarrollador → Crear. Autenticación: OAuth.',C.mcpOauth))+
@@ -360,7 +467,12 @@ async function version(sha,ruta){const r=await fetch('/web/historial?id='+encode
 // ---------------------------------------------------------------- Eventos
 document.addEventListener('click',e=>{
   if(e.target.classList.contains('c-ov')){cerrarOv();return}
-  const t=e.target.closest('[data-v],[data-p],[data-s],[data-copy],[data-t],[data-h],[data-k],[data-ki],[data-tag],[data-fe],[data-sha],#play');if(!t)return;e.preventDefault();e.stopPropagation();
+  if(e.target.closest('label')&&e.target.matches('input'))return;
+  const t=e.target.closest('[data-v],[data-p],[data-s],[data-copy],[data-t],[data-h],[data-k],[data-ki],[data-tag],[data-fe],[data-sha],[data-esc],[data-tl],[data-share],#play,#xgo,#igo,#acc-go');if(!t)return;e.preventDefault();e.stopPropagation();
+  if(t.id==='xgo')return descargar();if(t.id==='igo')return hacerImport();if(t.id==='acc-go')return guardarAcceso(t.dataset.id);
+  if(t.dataset.share)return compartir(t.dataset.share);
+  if(t.dataset.esc)return go({esc:t.dataset.esc,tlsel:null});
+  if(t.dataset.tl)return go({tlsel:S.tlsel===t.dataset.tl?null:t.dataset.tl});
   if(t.id==='play')return animar();
   if(t.dataset.copy!==undefined){navigator.clipboard.writeText(t.dataset.copy);const o=t.textContent;t.textContent='Copiado';setTimeout(()=>t.textContent=o,1200);return}
   if(t.dataset.k!==undefined)return abrirK();
@@ -382,6 +494,7 @@ document.addEventListener('keydown',e=>{
   if(e.key==='Enter'){e.preventDefault();elegirK(K.sel)}});
 document.addEventListener('input',e=>{const id=e.target.id;if(id==='gq')G.q=e.target.value;if(id==='kq')buscarK(e.target.value);if(id==='tl'){G.t=+e.target.value;$('#tlv').textContent=fecha(G.t)}});
 document.addEventListener('change',e=>{const id=e.target.id,v=e.target.value;
+  if(e.target.dataset.exp){e.target.checked?S.expSel.add(e.target.dataset.exp):S.expSel.delete(e.target.dataset.exp);return}
   if(id==='selp')go({id:v,sec:'contexto'});if(id==='fp')go({fp:v});if(id==='fa')go({fa:v});if(id==='fr')go({fr:v});if(id==='festado')go({festado:v});if(id==='fv')go({fv:e.target.checked});
   if(['gt','gs','gg','ge'].includes(id)){G.temas=$('#gt').checked;G.subs=$('#gs').checked;G.tags=$('#gg').checked;G.enl=$('#ge').checked;setTimeout(render,20)}});
 const h=location.hash.slice(1);if(VISTAS.some(v=>v[0]===h))S.vista=h;
